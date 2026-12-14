@@ -13,6 +13,7 @@ import {
   Th,
 } from "@/components/ui";
 import { RouteHeatmap, RouteHeatmapControls, RouteHeatmapGroup } from "@/components/route-heatmap";
+import { RoundTrendChart, HalfBreakdown } from "@/components/round-trend-chart";
 import { radarFor } from "@/lib/radar";
 import { resolveTracked, viewMatch } from "@/lib/aggregate";
 import { applyIdentity, makeIdentity } from "@/lib/identity";
@@ -186,6 +187,17 @@ export default async function MatchPage({ params }: { params: Promise<{ id: stri
               </div>
             );
           })}
+        </div>
+      </Card>
+
+      <Card>
+        <SectionTitle
+          title="Tendência por round"
+          hint="Saldo acumulado do nosso squad ao longo da partida e win rate por metade"
+        />
+        <RoundTrendChart rounds={match.rounds} ourSquad={ourSquad} theirSquad={theirSquad} />
+        <div className="mt-4">
+          <HalfBreakdown rounds={match.rounds} ourSquad={ourSquad} ourSideOf={(r) => sideOfSquad(ourSquad, r)} />
         </div>
       </Card>
 
