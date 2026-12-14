@@ -1,4 +1,5 @@
 import { requireEnv } from "./env";
+import { logger } from "./logger";
 
 export function hasPurge(): boolean {
   return Boolean(process.env.CLOUDFLARE_ZONE_ID && process.env.CLOUDFLARE_PURGE_TOKEN);
@@ -22,12 +23,12 @@ export async function purgeCache(): Promise<void> {
     });
 
     if (!response.ok) {
-      console.error(`[purge] a Cloudflare recusou (HTTP ${response.status}):`, await response.text());
+      logger.warn("purge.rejected", { httpStatus: response.status, body: (await response.text()).slice(0, 500) });
       return;
     }
 
-    console.log("[purge] cache da Cloudflare limpo");
+    logger.info("purge.done");
   } catch (error) {
-    console.error("[purge] falhou, o cache expira sozinho pelo Edge TTL:", (error as Error).message);
+    logger.warn("purge.failed", { message: (error as Error).message });
   }
 }

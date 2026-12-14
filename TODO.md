@@ -12,6 +12,6 @@ Draft backlog — refine before picking up.
 8. [ ] Steam auth: profile linking/import for existing accounts (Feature)
 9. [ ] CI pipeline: lint, typecheck, build on PRs (Tech/Ops)
 10. [ ] Tests: extraction/parser and API route coverage (Tech/Ops)
-11. [ ] Observability: structured logs + error tracking (Tech/Ops)
+11. [x] Observability: structured logs + error tracking (Tech/Ops)
 12. [ ] Rate limiting on public endpoints (Tech/Ops)
 13. [ ] E2E smoke test for core pages (Tech/Ops)

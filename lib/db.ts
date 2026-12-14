@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { Pool, type PoolConfig } from "pg";
 import { requireEnv } from "./env";
+import { logger } from "./logger";
 
 type TierKey = "neon" | "supabase" | "selfhost";
 
@@ -102,10 +103,12 @@ function paused(tier: Tier): boolean {
 function pause(tier: Tier, error: unknown): void {
   skipUntil.set(tier.key, Date.now() + FAILOVER_COOLDOWN_MS);
   discard(tier);
-  console.error(
-    `[db] ${tier.key} (${tier.variable}) indisponível, pausado por ${FAILOVER_COOLDOWN_MS}ms:`,
-    (error as Error).message,
-  );
+  logger.warn("db.pause", {
+    tier: tier.key,
+    variable: tier.variable,
+    cooldownMs: FAILOVER_COOLDOWN_MS,
+    message: (error as Error).message,
+  });
 }
 
 function tierOrder(): Tier[] {
@@ -241,10 +244,7 @@ export async function writeQuery<T extends Record<string, unknown>>(
 
       if (isFailoverError(error)) pause(tier, error);
       else
-        console.error(
-          `[db] ${tier.key} recusou uma escrita que outro banco aceitou:`,
-          (error as Error).message,
-        );
+        logger.error("db.write.rejected", { tier: tier.key, message: (error as Error).message });
 
       missed.push(tier.key);
       lastError = error;
@@ -254,9 +254,7 @@ export async function writeQuery<T extends Record<string, unknown>>(
   if (accepted === null) throw lastError;
 
   if (missed.length > 0) {
-    console.error(
-      `[db] escrita não chegou em ${missed.join(", ")}; rode \`pnpm mirror\` para reconciliar`,
-    );
+    logger.error("db.write.missed", { tiers: missed, hint: "pnpm mirror" });
   }
 
   return accepted;
@@ -271,9 +269,9 @@ export async function migrate(): Promise<void> {
   for (const tier of tiers) {
     try {
       await poolFor(tier).query(schema);
-      console.log(`[db] esquema aplicado em ${tier.key}`);
+      logger.info("db.migrate.applied", { tier: tier.key });
     } catch (error) {
-      console.error(`[db] esquema falhou em ${tier.key}:`, (error as Error).message);
+      logger.error("db.migrate.failed", { tier: tier.key, message: (error as Error).message });
       failures.push(error);
     }
   }

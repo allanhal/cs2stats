@@ -2,6 +2,7 @@ import zlib from "node:zlib";
 import { unstable_cache } from "next/cache";
 import { purgeCache } from "./purge";
 import { readQuery, writeQuery } from "./db";
+import { logger } from "./logger";
 import type { AppConfig, MatchRecord, PlayerMatchStats } from "./types";
 import type { Profiles } from "./profiles";
 import type { PremierScoreboard } from "./premier";
@@ -247,9 +248,10 @@ const cachedSnapshotBlob = unstable_cache(
   async (_revision: number): Promise<string> => {
     const blob = pack(await readSnapshot()).toString("base64");
     if (blob.length > CACHE_ENTRY_LIMIT) {
-      console.error(
-        `[store] snapshot comprimido tem ${blob.length} bytes e passou do limite de ${CACHE_ENTRY_LIMIT} do cache de dados; cada requisição vai voltar a ler o banco inteiro`,
-      );
+      logger.warn("store.cache.oversized", {
+        bytes: blob.length,
+        limitBytes: CACHE_ENTRY_LIMIT,
+      });
     }
     return blob;
   },

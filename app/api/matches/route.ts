@@ -10,6 +10,7 @@ import {
   setFileHash,
 } from "@/lib/store";
 import type { MatchRecord } from "@/lib/types";
+import { captureError } from "@/lib/logger";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -50,6 +51,15 @@ function validate(value: unknown): MatchRecord | null {
 }
 
 export async function POST(request: Request) {
+  try {
+    return await handlePOST(request);
+  } catch (error) {
+    captureError(error, "api.matches.post");
+    return NextResponse.json({ error: "Erro interno ao salvar a partida" }, { status: 500 });
+  }
+}
+
+async function handlePOST(request: Request) {
   const body = (await request.json().catch(() => null)) as {
     record?: unknown;
     hash?: string;

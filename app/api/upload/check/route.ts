@@ -1,10 +1,20 @@
 import { NextResponse } from "next/server";
 import { SCHEMA_VERSION } from "@/lib/schema";
 import { findByFileHash, findByFileName, setFileHash } from "@/lib/store";
+import { captureError } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
 export async function POST(request: Request) {
+  try {
+    return await handlePOST(request);
+  } catch (error) {
+    captureError(error, "api.upload.check");
+    return NextResponse.json({ known: false });
+  }
+}
+
+async function handlePOST(request: Request) {
   const { hash, name, size } = (await request.json().catch(() => ({}))) as {
     hash?: string;
     name?: string;

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SCHEMA_VERSION } from "@/lib/schema";
 import { listMatches } from "@/lib/store";
+import { captureError } from "@/lib/logger";
 
 export const runtime = "nodejs";
 
@@ -8,6 +9,15 @@ const MAX_IDS = 500;
 const ID = /^\d{1,12}$/;
 
 export async function POST(request: Request) {
+  try {
+    return await handlePOST(request);
+  } catch (error) {
+    captureError(error, "api.upload.known");
+    return NextResponse.json({ known: {} });
+  }
+}
+
+async function handlePOST(request: Request) {
   const { matchIds } = (await request.json().catch(() => ({}))) as { matchIds?: unknown };
   if (!Array.isArray(matchIds)) {
     return NextResponse.json({ error: "matchIds deve ser uma lista" }, { status: 400 });
