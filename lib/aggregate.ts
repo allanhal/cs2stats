@@ -10,6 +10,16 @@ import { AWP_SIDE_VERSION } from "./schema";
 
 export const HIT_GROUPS: HitGroup[] = ["head", "chest", "stomach", "arms", "legs", "other"];
 
+// Defence in depth: stored records are attacker-supplied. Never use an
+// attacker-controlled key as an object index where it could resolve to
+// Object.prototype / Object / Function.prototype and write fixed-name
+// properties onto the shared prototype.
+const DANGEROUS_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+const isDangerousKey = (key: string): boolean => DANGEROUS_KEYS.has(key);
+const isSide = (value: unknown): value is Side => value === "CT" || value === "T";
+const isFiniteNumber = (value: unknown): value is number =>
+  typeof value === "number" && Number.isFinite(value);
+
 export type Result = "win" | "loss" | "tie";
 
 export interface MatchView {
@@ -164,10 +174,12 @@ export function totals(views: MatchView[]): Totals {
     t.roundsLost += v.theirScore;
 
     for (const r of v.match.rounds) {
-      const ourSide: Side = r.winnerSquad === v.ourSquad ? r.winnerSide : otherSide(r.winnerSide);
+      const ourSide = ourSideOf(r.winnerSide, r.winnerSquad, v.ourSquad);
       const won = r.winnerSquad === v.ourSquad;
-      t.bySide[ourSide].played++;
-      if (won) t.bySide[ourSide].won++;
+      if (ourSide) {
+        t.bySide[ourSide].played++;
+        if (won) t.bySide[ourSide].won++;
+      }
       if (r.buyType[v.ourSquad] === "pistol") {
         t.pistolRounds.played++;
         if (won) t.pistolRounds.won++;
@@ -203,6 +215,12 @@ export function totals(views: MatchView[]): Totals {
 }
 
 const otherSide = (s: Side): Side => (s === "CT" ? "T" : "CT");
+// Returns null for attacker-controlled winnerSide values other than CT/T so
+// callers never index bySide with an untrusted key.
+const ourSideOf = (winnerSide: unknown, winnerSquad: unknown, ourSquad: string): Side | null => {
+  if (!isSide(winnerSide)) return null;
+  return winnerSquad === ourSquad ? winnerSide : otherSide(winnerSide);
+};
 
 export interface MapStats {
   map: string;
@@ -243,7 +261,8 @@ export function byMap(views: MatchView[]): MapStats[] {
     s.roundsWon += v.ourScore;
     s.roundsLost += v.theirScore;
     for (const r of v.match.rounds) {
-      const ourSide: Side = r.winnerSquad === v.ourSquad ? r.winnerSide : otherSide(r.winnerSide);
+      const ourSide = ourSideOf(r.winnerSide, r.winnerSquad, v.ourSquad);
+      if (!ourSide) continue;
       s.bySide[ourSide].played++;
       if (r.winnerSquad === v.ourSquad) s.bySide[ourSide].won++;
     }
@@ -317,8 +336,8 @@ export function awpByMap(views: MatchView[], side: Side = "T"): MapAwpStats[] {
     }
 
     for (const r of v.match.rounds) {
-      const ourSide: Side = r.winnerSquad === squad ? r.winnerSide : otherSide(r.winnerSide);
-      if (ourSide !== side) continue;
+      const ourSide = ourSideOf(r.winnerSide, r.winnerSquad, squad);
+      if (!ourSide || ourSide !== side) continue;
       const won = r.winnerSquad === squad;
       if ((r.awps?.[squad] ?? 0) > 0) {
         s.rounds++;
@@ -635,18 +654,16 @@ export function aggregatePlayers(
         a.hitsBySide.T[group] += p.hitsBySide?.T?.[group] ?? 0;
       }
       for (const [weapon, use] of Object.entries(p.weaponUse ?? {})) {
-        const into = (a.weaponUse[weapon] ??= {
-          shots: 0,
-          hits: 0,
-          headshots: 0,
-          damage: 0,
-          kills: 0,
-        });
-        into.shots += use.shots;
-        into.hits += use.hits;
-        into.headshots += use.headshots;
-        into.damage += use.damage;
-        into.kills += use.kills;
+        if (isDangerousKey(weapon) || !use || typeof use !== "object") continue;
+        const into =
+          Object.prototype.hasOwnProperty.call(a.weaponUse, weapon)
+            ? a.weaponUse[weapon]
+            : (a.weaponUse[weapon] = { shots: 0, hits: 0, headshots: 0, damage: 0, kills: 0 });
+        into.shots += isFiniteNumber(use.shots) ? use.shots : 0;
+        into.hits += isFiniteNumber(use.hits) ? use.hits : 0;
+        into.headshots += isFiniteNumber(use.headshots) ? use.headshots : 0;
+        into.damage += isFiniteNumber(use.damage) ? use.damage : 0;
+        into.kills += isFiniteNumber(use.kills) ? use.kills : 0;
       }
       a.bestKillStreak = Math.max(a.bestKillStreak, p.bestKillStreak ?? 0);
       a.zeroKillStreak = Math.max(a.zeroKillStreak, p.zeroKillStreak ?? 0);
@@ -660,16 +677,17 @@ export function aggregatePlayers(
           roundStreak = 0;
         }
       }
-      for (const [w, n] of Object.entries(p.weapons)) a.weapons[w] = (a.weapons[w] ?? 0) + n;
-      for (const [place, n] of Object.entries(p.killsByPlace)) {
-        a.killsByPlace[place] = (a.killsByPlace[place] ?? 0) + n;
-      }
-      for (const [place, n] of Object.entries(p.deathsByPlace)) {
-        a.deathsByPlace[place] = (a.deathsByPlace[place] ?? 0) + n;
-      }
-      for (const [place, n] of Object.entries(p.placesVisited ?? {})) {
-        a.placesVisited[place] = (a.placesVisited[place] ?? 0) + n;
-      }
+      const addToRecord = (target: Record<string, number>, key: string, n: unknown) => {
+        if (isDangerousKey(key) || !isFiniteNumber(n)) return;
+        target[key] = (Object.prototype.hasOwnProperty.call(target, key) ? target[key] : 0) + n;
+      };
+      for (const [w, n] of Object.entries(p.weapons ?? {})) addToRecord(a.weapons, w, n);
+      for (const [place, n] of Object.entries(p.killsByPlace ?? {}))
+        addToRecord(a.killsByPlace, place, n);
+      for (const [place, n] of Object.entries(p.deathsByPlace ?? {}))
+        addToRecord(a.deathsByPlace, place, n);
+      for (const [place, n] of Object.entries(p.placesVisited ?? {}))
+        addToRecord(a.placesVisited, place, n);
       a.timeline.push({
         matchId: v.match.id,
         date: v.date,
@@ -1036,9 +1054,12 @@ export function roundBreakdown(views: MatchView[]): MapRoundBreakdown {
   for (const v of views) {
     if (!v.ourSquad) continue;
     for (const r of v.match.rounds) {
-      const type = r.buyType[v.ourSquad];
+      const type = r.buyType?.[v.ourSquad];
+      if (typeof type !== "string" || isDangerousKey(type)) continue;
       const slot: { won: number; played: number } =
-        (out.buyType[type] ??= { won: 0, played: 0 });
+        Object.prototype.hasOwnProperty.call(out.buyType, type)
+          ? out.buyType[type]
+          : (out.buyType[type] = { won: 0, played: 0 });
       const isWin: boolean = r.winnerSquad === v.ourSquad;
       slot.played++;
       if (isWin) slot.won++;
