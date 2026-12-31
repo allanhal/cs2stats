@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { extractMatch } from "../lib/extract";
 import { archiveDemo, archivedDemos } from "../lib/demo-archive";
 import { downloadTo, fingerprintOfFile, sendRecord } from "../lib/demo-intake";
+import { isExpired, nextReady, recordFailure, type Failure } from "../lib/gc-retry";
 import { requireEnv } from "../lib/env";
 import {
   GcAuthError,
@@ -25,7 +26,7 @@ interface AgentState {
   archived?: Record<string, string>;
   done: Record<string, { matchId: string; at: string }>;
   gone: Record<string, string>;
-  failed: Record<string, { at: string; error: string }>;
+  failed: Record<string, Failure>;
 }
 
 const STATE_FILE = process.env.GC_STATE_FILE ?? join(process.cwd(), ".gc-agent-state.json");
@@ -94,14 +95,16 @@ async function ingest(match: GcMatch, state: AgentState, dryRun: boolean): Promi
     (state.archived ??= {})[match.id] = new Date().toISOString();
     log(`acervo: ${fileName} ${archived === "existing" ? "ja existe" : "enviada"}`);
     state.done[match.id] = { matchId: result, at: new Date().toISOString() };
+    delete state.failed[match.id];
     log(`${result}: ${record.map} ${record.score.A}-${record.score.B}`);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
-    if (message.includes("indisponível")) {
+    if (isExpired(error, match.playedAt)) {
       state.gone[match.id] = new Date().toISOString();
-      log(`expirou no servidor da GC: ${match.id}`);
+      delete state.failed[match.id];
+      log(`expirou no servidor da GC: ${match.id} (${message})`);
     } else {
-      state.failed[match.id] = { at: new Date().toISOString(), error: message };
+      state.failed[match.id] = recordFailure(state.failed[match.id], message);
       log(`falhou ${match.id}: ${message}`);
     }
   } finally {
@@ -165,7 +168,12 @@ async function sweep(options: SweepOptions, state: AgentState): Promise<number> 
       log(`${queue.length} partida(s) pendente(s); a mais recente e de ${queue[0].playedAt.slice(0, 16)}`);
       announced = queue.length;
     }
-    await ingest(queue[0], state, options.dryRun);
+    const next = nextReady(queue, state.failed);
+    if (!next) {
+      log("todas as pendentes falharam ha pouco; tento de novo mais tarde");
+      break;
+    }
+    await ingest(next, state, options.dryRun);
     await saveState(state);
     processed += 1;
     if (processed < options.limit) await pause(DOWNLOAD_MIN_MS, DOWNLOAD_MAX_MS);

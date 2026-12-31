@@ -5,10 +5,17 @@ import { pipeline } from "node:stream/promises";
 import { demoFingerprint } from "./demo-hash";
 import { requireEnv } from "./env";
 
+export class DemoUnavailableError extends Error {
+  constructor(readonly status: number) {
+    super(`demo indisponivel (${status})`);
+  }
+}
+
 export async function downloadTo(url: string, target: string): Promise<number> {
   const response = await fetch(url, { redirect: "manual" });
   if (response.status !== 200 || !response.body) {
-    throw new Error(`demo indisponivel (${response.status})`);
+    await response.body?.cancel();
+    throw new DemoUnavailableError(response.status);
   }
   await pipeline(Readable.fromWeb(response.body as never), createWriteStream(target));
   const handle = await openFile(target, "r");

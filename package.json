@@ -16,6 +16,7 @@
     "roster": "dotenv -e .env.local -- tsx scripts/roster.mts",
     "test": "tsx scripts/test-export.mts",
     "test:export": "tsx scripts/test-export.mts",
+    "test:gc-retry": "tsx scripts/test-gc-retry.mts",
     "test:archive": "tsx scripts/test-demo-archive.mts",
     "matches": "dotenv -e .env.local -- tsx scripts/list-matches.mts",
     "profiles": "dotenv -e .env.local -- tsx scripts/profiles.mts",
@@ -42,7 +43,7 @@
   "devDependencies": {
     "@electric-sql/pglite": "^0.5.13",
     "@electric-sql/pglite-socket": "^0.2.16",
-    "@laihoe/demoparser2": "^0.42.0",
+    "@laihoe/demoparser2": "^0.42.3",
     "@tailwindcss/turbopack": "^4",
     "@types/globaloffensive": "^2.3.4",
     "@types/node": "^24.19.2",
